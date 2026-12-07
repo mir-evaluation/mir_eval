@@ -325,6 +325,28 @@ def test_fast_hit_windows_matches_exact_comparison(dtype, window):
         assert sorted(zip(hit_ref, hit_est)) == sorted(zip(expected_ref, expected_est))
 
 
+@pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+@pytest.mark.parametrize("window", [0, 1, 2])
+def test_fast_hit_windows_integer_times_beyond_float_precision_are_exact(dtype, window):
+    base = 2**53
+    offsets = range(-3, 4)
+    ref = np.array([base + k for k in offsets], dtype=dtype)
+    est = np.array([base + k for k in offsets], dtype=dtype)
+
+    hit_ref, hit_est = mir_eval.util._fast_hit_windows(ref, est, window)
+    expected = {(i, j) for i, a in enumerate(offsets) for j, b in enumerate(offsets) if abs(a - b) <= window}
+
+    assert set(zip(hit_ref.tolist(), hit_est.tolist())) == expected
+
+
+def test_match_events_integer_times_beyond_float_precision_do_not_match():
+    ref = np.array([2**53])
+    est = np.array([2**53 + 1])
+
+    assert mir_eval.util.match_events(ref, est, 0) == []
+    assert mir_eval.util.match_events(ref, est, 1) == [(0, 0)]
+
+
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_fast_hit_windows_random_times_match_exact_comparison(dtype):
     rng = np.random.default_rng(2)

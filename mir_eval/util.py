@@ -691,20 +691,42 @@ def match_events(ref, est, window, distance=None):
 _MAX_EDGE_SLACK_FRACTION = 2**-10
 
 
+def _candidate_hits(ref, est, lower, upper):
+    """Index pairs ``(i, j)`` with ``lower[j] <= ref[i] <= upper[j]``."""
+    ref_idx = np.argsort(ref)
+    ref_sorted = ref[ref_idx]
+
+    left_idx = np.searchsorted(ref_sorted, lower, side="left")
+    right_idx = np.searchsorted(ref_sorted, upper, side="right")
+
+    hit_ref, hit_est = [], []
+
+    for j, (start, end) in enumerate(zip(left_idx, right_idx)):
+        hit_ref.extend(ref_idx[start:end])
+        hit_est.extend([j] * (end - start))
+
+    return np.asarray(hit_ref, dtype=np.intp), np.asarray(hit_est, dtype=np.intp)
+
+
 def _fast_hit_windows(ref, est, window):
     """Fast calculation of windowed hits for time events.
 
     Given two lists of event times ``ref`` and ``est``, and a
     tolerance window, computes a list of pairings
-    ``(i, j)`` where ``|ref[i] - est[j]| <= window``.  The comparison is done
-    in at least double precision, and tolerates a few units in the last
-    place of the times for the rounding of their decimal representation,
-    never more than a thousandth of the window itself: two times written
-    as decimals exactly one window apart are a hit wherever they are on
-    the time axis, and with ``window == 0`` only equal times are a hit.
+    ``(i, j)`` where ``|ref[i] - est[j]| <= window``.
 
-    Away from the edge of the window, this is equivalent to, but more
-    efficient than the following:
+    Integer times are compared as they are.  Floating-point times are compared
+    in at least double precision, and a pair that misses the window by less
+    than a rounding allowance is still a hit, so that times written as
+    decimals one window apart, such as ``0.003`` and ``0.053`` for a window of
+    ``0.05``, match although their binary representations do not.  The
+    allowance is four units in the last place of ``|est[j]| + window``, capped
+    at ``window / 1024``; it therefore never lets distinct times match when
+    ``window == 0``, and only absorbs the rounding while the spacing of
+    floating-point numbers around the times is below about ``window / 4096``.
+
+    Without that allowance, this is equivalent to, but more efficient than the
+    following:
 
     >>> hit_ref, hit_est = np.where(np.abs(np.subtract.outer(ref, est))
     ...                             <= window)
@@ -722,31 +744,24 @@ def _fast_hit_windows(ref, est, window):
     -------
     hit_ref : np.ndarray
     hit_est : np.ndarray
-        indices such that ``|ref[hit_ref[i]] - est[hit_est[i]]| <= window``
+        indices such that ``|ref[hit_ref[i]] - est[hit_est[i]]| <= window``,
+        up to the rounding allowance for floating-point times
     """
     ref = np.asarray(ref)
     est = np.asarray(est)
+
+    if not np.issubdtype(np.result_type(ref.dtype, est.dtype), np.floating):
+        return _candidate_hits(ref, est, est - window, est + window)
+
     dtype = np.result_type(ref.dtype, est.dtype, np.float64)
     ref = ref.astype(dtype, copy=False)
     est = est.astype(dtype, copy=False)
 
-    ref_idx = np.argsort(ref)
-    ref_sorted = ref[ref_idx]
-
     rounding = 4 * np.spacing(np.abs(est) + window)
     reach = window + np.minimum(rounding, window * _MAX_EDGE_SLACK_FRACTION)
+    margin = window + 2 * rounding
 
-    left_idx = np.searchsorted(ref_sorted, est - reach - rounding, side="left")
-    right_idx = np.searchsorted(ref_sorted, est + reach + rounding, side="right")
-
-    hit_ref, hit_est = [], []
-
-    for j, (start, end) in enumerate(zip(left_idx, right_idx)):
-        hit_ref.extend(ref_idx[start:end])
-        hit_est.extend([j] * (end - start))
-
-    hit_ref = np.asarray(hit_ref, dtype=np.intp)
-    hit_est = np.asarray(hit_est, dtype=np.intp)
+    hit_ref, hit_est = _candidate_hits(ref, est, est - margin, est + margin)
     is_hit = np.abs(ref[hit_ref] - est[hit_est]) <= reach[hit_est]
 
     return hit_ref[is_hit], hit_est[is_hit]
