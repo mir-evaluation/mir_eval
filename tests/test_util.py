@@ -217,6 +217,42 @@ def test_fast_hit_windows():
     assert np.all(est_fast == est_slow)
 
 
+@pytest.mark.parametrize("window_ms", [30, 50, 100])
+@pytest.mark.parametrize("est_after_ref", [True, False])
+def test_fast_hit_windows_window_edge(window_ms, est_after_ref):
+    # Times on a millisecond grid exactly one window apart are hits, wherever
+    # they are on the time axis, though their sums and differences are rounded.
+    window = window_ms / 1000.0
+    for start_ms in range(0, 400):
+        later, earlier = (start_ms + window_ms) / 1000.0, start_ms / 1000.0
+        ref, est = ([earlier], [later]) if est_after_ref else ([later], [earlier])
+
+        hit_ref, hit_est = mir_eval.util._fast_hit_windows(ref, est, window)
+
+        assert list(hit_ref) == [0]
+        assert list(hit_est) == [0]
+
+
+@pytest.mark.parametrize("window_ms", [0, 30, 50, 70])
+def test_fast_hit_windows_millisecond_grid(window_ms):
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        ref_ms = np.sort(rng.integers(0, 300, rng.integers(0, 12)))
+        est_ms = np.sort(rng.integers(0, 300, rng.integers(0, 12)))
+
+        hit_ref, hit_est = mir_eval.util._fast_hit_windows(ref_ms / 1000.0, est_ms / 1000.0, window_ms / 1000.0)
+        expected_ref, expected_est = np.where(np.abs(np.subtract.outer(ref_ms, est_ms)) <= window_ms)
+
+        assert sorted(zip(hit_ref, hit_est)) == sorted(zip(expected_ref, expected_est))
+
+
+def test_match_events_window_edge():
+    ref = np.array([0.003, 0.2])
+    est = np.array([0.053, 0.25])
+
+    assert mir_eval.util.match_events(ref, est, 0.05) == [(0, 0), (1, 1)]
+
+
 @pytest.mark.parametrize(
     "intervals",
     [

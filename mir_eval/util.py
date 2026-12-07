@@ -693,9 +693,13 @@ def _fast_hit_windows(ref, est, window):
 
     Given two lists of event times ``ref`` and ``est``, and a
     tolerance window, computes a list of pairings
-    ``(i, j)`` where ``|ref[i] - est[j]| <= window``.
+    ``(i, j)`` where ``|ref[i] - est[j]| <= window``, allowing a few
+    units in the last place for the rounding of the times and of the
+    window: two times written as decimals exactly one window apart are
+    a hit wherever they are on the time axis.
 
-    This is equivalent to, but more efficient than the following:
+    Away from the edge of the window, this is equivalent to, but more
+    efficient than the following:
 
     >>> hit_ref, hit_est = np.where(np.abs(np.subtract.outer(ref, est))
     ...                             <= window)
@@ -720,8 +724,9 @@ def _fast_hit_windows(ref, est, window):
     ref_idx = np.argsort(ref)
     ref_sorted = ref[ref_idx]
 
-    left_idx = np.searchsorted(ref_sorted, est - window, side="left")
-    right_idx = np.searchsorted(ref_sorted, est + window, side="right")
+    slack = 4 * np.spacing(np.abs(est) + window)
+    left_idx = np.searchsorted(ref_sorted, est - window - 2 * slack, side="left")
+    right_idx = np.searchsorted(ref_sorted, est + window + 2 * slack, side="right")
 
     hit_ref, hit_est = [], []
 
@@ -729,7 +734,11 @@ def _fast_hit_windows(ref, est, window):
         hit_ref.extend(ref_idx[start:end])
         hit_est.extend([j] * (end - start))
 
-    return hit_ref, hit_est
+    hit_ref = np.asarray(hit_ref, dtype=int)
+    hit_est = np.asarray(hit_est, dtype=int)
+    is_hit = np.abs(ref[hit_ref] - est[hit_est]) <= window + slack[hit_est]
+
+    return hit_ref[is_hit], hit_est[is_hit]
 
 
 def validate_intervals(intervals):
