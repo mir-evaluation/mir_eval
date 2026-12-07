@@ -219,11 +219,12 @@ def test_fast_hit_windows():
 
 @pytest.mark.parametrize("window_ms", [30, 50, 100])
 @pytest.mark.parametrize("est_after_ref", [True, False])
-def test_fast_hit_windows_window_edge(window_ms, est_after_ref):
+@pytest.mark.parametrize("base_ms", [0, 3_600_000, 86_400_000])
+def test_fast_hit_windows_window_edge(window_ms, est_after_ref, base_ms):
     # Times on a millisecond grid exactly one window apart are hits, wherever
     # they are on the time axis, though their sums and differences are rounded.
     window = window_ms / 1000.0
-    for start_ms in range(0, 400):
+    for start_ms in range(base_ms, base_ms + 400):
         later, earlier = (start_ms + window_ms) / 1000.0, start_ms / 1000.0
         ref, est = ([earlier], [later]) if est_after_ref else ([later], [earlier])
 
@@ -251,6 +252,117 @@ def test_match_events_window_edge():
     est = np.array([0.053, 0.25])
 
     assert mir_eval.util.match_events(ref, est, 0.05) == [(0, 0), (1, 1)]
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("time", [0.0, 0.1, 1.0, 12.345, 1e3, 1e5, 1e9])
+def test_fast_hit_windows_zero_window_is_exact_equality(dtype, time):
+    time = dtype(time)
+    neighbors = [np.nextafter(time, dtype(np.inf)), np.nextafter(time, dtype(-np.inf))]
+
+    hit_ref, hit_est = mir_eval.util._fast_hit_windows([time], [time], 0.0)
+    assert list(hit_ref) == [0]
+    assert list(hit_est) == [0]
+
+    for neighbor in neighbors:
+        for ref, est in [([time], [neighbor]), ([neighbor], [time])]:
+            hit_ref, hit_est = mir_eval.util._fast_hit_windows(ref, est, 0.0)
+            assert len(hit_ref) == 0
+            assert len(hit_est) == 0
+
+    hit_ref, hit_est = mir_eval.util._fast_hit_windows([neighbors[0], time, neighbors[1]], [time], 0.0)
+    assert list(hit_ref) == [1]
+    assert list(hit_est) == [0]
+
+
+def test_fast_hit_windows_zero_window_signed_zeros_are_equal():
+    hit_ref, hit_est = mir_eval.util._fast_hit_windows([0.0], [-0.0], 0.0)
+
+    assert list(hit_ref) == [0]
+    assert list(hit_est) == [0]
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("time", [1.0, 100.0, 1e4, 1e6])
+def test_fast_hit_windows_slack_cannot_reach_a_neighboring_float(dtype, time):
+    time = dtype(time)
+    spacing = np.spacing(time)
+    window = 2.5 * float(spacing)
+    steps = np.arange(-6, 7)
+    ref = time + steps.astype(dtype) * spacing
+
+    hit_ref, hit_est = mir_eval.util._fast_hit_windows(ref, [time], window)
+
+    assert sorted(steps[hit_ref]) == [-2, -1, 0, 1, 2]
+    assert list(hit_est) == [0] * 5
+
+
+@pytest.mark.parametrize("window", [1e-300, 1e-12, 1e-9, 1e-6, 0.05])
+@pytest.mark.parametrize("time", [0.0, 1.0, 1e5])
+def test_fast_hit_windows_slack_is_a_small_fraction_of_the_window(window, time):
+    just_outside = np.nextafter(time + window, np.inf)
+    distance = just_outside - time
+    assert distance > window
+
+    hit_ref, _ = mir_eval.util._fast_hit_windows([just_outside], [time], window)
+
+    assert (len(hit_ref) == 1) == (distance <= window * (1 + 2**-10))
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.int64, np.float32, np.float64])
+@pytest.mark.parametrize("window", [0.0, 0.5, 3.0])
+def test_fast_hit_windows_matches_exact_comparison(dtype, window):
+    rng = np.random.default_rng(1)
+    for _ in range(100):
+        ref = rng.integers(0, 40, rng.integers(0, 15)).astype(dtype)
+        est = rng.integers(0, 40, rng.integers(0, 15)).astype(dtype)
+
+        hit_ref, hit_est = mir_eval.util._fast_hit_windows(ref, est, window)
+        expected_ref, expected_est = np.where(
+            np.abs(np.subtract.outer(ref.astype(float), est.astype(float))) <= window
+        )
+
+        assert sorted(zip(hit_ref, hit_est)) == sorted(zip(expected_ref, expected_est))
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_fast_hit_windows_random_times_match_exact_comparison(dtype):
+    rng = np.random.default_rng(2)
+    for _ in range(100):
+        ref = rng.uniform(0, 30, rng.integers(0, 40)).astype(dtype)
+        est = rng.uniform(0, 30, rng.integers(0, 40)).astype(dtype)
+
+        hit_ref, hit_est = mir_eval.util._fast_hit_windows(ref, est, 0.05)
+        expected_ref, expected_est = np.where(np.abs(np.subtract.outer(ref.astype(float), est.astype(float))) <= 0.05)
+
+        assert sorted(zip(hit_ref, hit_est)) == sorted(zip(expected_ref, expected_est))
+
+
+@pytest.mark.parametrize("ref, est", [([], []), ([1.0], []), ([], [1.0]), ([1.0], [5.0])])
+def test_fast_hit_windows_without_hits_returns_empty_integer_arrays(ref, est):
+    hit_ref, hit_est = mir_eval.util._fast_hit_windows(ref, est, 0.5)
+
+    for hits in (hit_ref, hit_est):
+        assert isinstance(hits, np.ndarray)
+        assert hits.shape == (0,)
+        assert np.issubdtype(hits.dtype, np.integer)
+
+
+def test_fast_hit_windows_returns_integer_index_arrays_for_unsorted_lists():
+    hit_ref, hit_est = mir_eval.util._fast_hit_windows([3.0, 1.0, 2.0], [2.1, 0.9], 0.2)
+
+    for hits in (hit_ref, hit_est):
+        assert isinstance(hits, np.ndarray)
+        assert np.issubdtype(hits.dtype, np.integer)
+    assert sorted(zip(hit_ref.tolist(), hit_est.tolist())) == [(1, 1), (2, 0)]
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_match_events_zero_window_requires_equal_times(dtype):
+    ref = np.array([0.5, 1.0, 2.0], dtype=dtype)
+    est = np.array([np.nextafter(ref[0], dtype(0)), ref[1], np.nextafter(ref[2], dtype(np.inf))], dtype=dtype)
+
+    assert mir_eval.util.match_events(ref, est, 0.0) == [(1, 1)]
 
 
 @pytest.mark.parametrize(

@@ -688,15 +688,20 @@ def match_events(ref, est, window, distance=None):
     return matching
 
 
+_MAX_EDGE_SLACK_FRACTION = 2**-10
+
+
 def _fast_hit_windows(ref, est, window):
     """Fast calculation of windowed hits for time events.
 
     Given two lists of event times ``ref`` and ``est``, and a
     tolerance window, computes a list of pairings
-    ``(i, j)`` where ``|ref[i] - est[j]| <= window``, allowing a few
-    units in the last place for the rounding of the times and of the
-    window: two times written as decimals exactly one window apart are
-    a hit wherever they are on the time axis.
+    ``(i, j)`` where ``|ref[i] - est[j]| <= window``.  The comparison is done
+    in at least double precision, and tolerates a few units in the last
+    place of the times for the rounding of their decimal representation,
+    never more than a thousandth of the window itself: two times written
+    as decimals exactly one window apart are a hit wherever they are on
+    the time axis, and with ``window == 0`` only equal times are a hit.
 
     Away from the edge of the window, this is equivalent to, but more
     efficient than the following:
@@ -717,16 +722,22 @@ def _fast_hit_windows(ref, est, window):
     -------
     hit_ref : np.ndarray
     hit_est : np.ndarray
-        indices such that ``|hit_ref[i] - hit_est[i]| <= window``
+        indices such that ``|ref[hit_ref[i]] - est[hit_est[i]]| <= window``
     """
     ref = np.asarray(ref)
     est = np.asarray(est)
+    dtype = np.result_type(ref.dtype, est.dtype, np.float64)
+    ref = ref.astype(dtype, copy=False)
+    est = est.astype(dtype, copy=False)
+
     ref_idx = np.argsort(ref)
     ref_sorted = ref[ref_idx]
 
-    slack = 4 * np.spacing(np.abs(est) + window)
-    left_idx = np.searchsorted(ref_sorted, est - window - 2 * slack, side="left")
-    right_idx = np.searchsorted(ref_sorted, est + window + 2 * slack, side="right")
+    rounding = 4 * np.spacing(np.abs(est) + window)
+    reach = window + np.minimum(rounding, window * _MAX_EDGE_SLACK_FRACTION)
+
+    left_idx = np.searchsorted(ref_sorted, est - reach - rounding, side="left")
+    right_idx = np.searchsorted(ref_sorted, est + reach + rounding, side="right")
 
     hit_ref, hit_est = [], []
 
@@ -734,9 +745,9 @@ def _fast_hit_windows(ref, est, window):
         hit_ref.extend(ref_idx[start:end])
         hit_est.extend([j] * (end - start))
 
-    hit_ref = np.asarray(hit_ref, dtype=int)
-    hit_est = np.asarray(hit_est, dtype=int)
-    is_hit = np.abs(ref[hit_ref] - est[hit_est]) <= window + slack[hit_est]
+    hit_ref = np.asarray(hit_ref, dtype=np.intp)
+    hit_est = np.asarray(hit_est, dtype=np.intp)
+    is_hit = np.abs(ref[hit_ref] - est[hit_est]) <= reach[hit_est]
 
     return hit_ref[is_hit], hit_est[is_hit]
 
