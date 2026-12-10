@@ -180,6 +180,27 @@ def test_precision_recall_f1_overlap():
     assert np.allclose(scores_exp, scores_gen, atol=A_TOL)
 
 
+def test_average_overlap_ratio_disjoint_matched_pair():
+    # Onsets are within tolerance (40 ms < 50 ms) so the notes match,
+    # but the intervals are disjoint: the pair must contribute 0, not a
+    # negative ratio, keeping the AOR in [0, 1].
+    ref_int = np.array([[0.100, 0.120]])
+    est_int = np.array([[0.140, 0.160]])
+    pitch = np.array([440.0])
+
+    precision, recall, f_measure, avg_overlap_ratio = mir_eval.transcription.precision_recall_f1_overlap(
+        ref_int, pitch, est_int, pitch, offset_ratio=None
+    )
+    assert (precision, recall, f_measure) == (1.0, 1.0, 1.0)
+    assert avg_overlap_ratio == 0.0
+
+    # A disjoint pair contributes exactly 0 before averaging, so a
+    # perfect match averaged with a disjoint match gives 0.5.
+    ref_int = np.array([[0.100, 0.120], [0.200, 0.300]])
+    est_int = np.array([[0.140, 0.160], [0.200, 0.300]])
+    assert mir_eval.transcription.average_overlap_ratio(ref_int, est_int, [(0, 0), (1, 1)]) == 0.5
+
+
 def test_onset_precision_recall_f1():
     # load test data
     ref_int = REF[:, :2]
