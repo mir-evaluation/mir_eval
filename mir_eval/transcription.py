@@ -584,12 +584,13 @@ def average_overlap_ratio(ref_intervals, est_intervals, matching):
     the time segment in which the two notes overlap and the time segment
     spanned by the two notes combined (earliest onset to latest offset):
 
-    >>> OR = ((min(ref_offset, est_offset) - max(ref_onset, est_onset)) /
+    >>> OR = (max(0, min(ref_offset, est_offset) - max(ref_onset, est_onset)) /
     ...     (max(ref_offset, est_offset) - min(ref_onset, est_onset)))
 
     The Average Overlap Ratio (AOR) is given by the mean OR computed over all
     matching reference and estimated notes. The metric goes from 0 (worst) to 1
-    (best).
+    (best). Matched notes with no shared time (disjoint intervals) contribute
+    an OR of 0.
 
     Note: this function assumes the matching of reference and estimated notes
     (see :func:`match_notes`) has already been performed and is provided by the
@@ -618,7 +619,9 @@ def average_overlap_ratio(ref_intervals, est_intervals, matching):
     for match in matching:
         ref_int = ref_intervals[match[0]]
         est_int = est_intervals[match[1]]
-        overlap_ratio = (min(ref_int[1], est_int[1]) - max(ref_int[0], est_int[0])) / (
+        # Clamp at 0: disjoint matched pairs have no shared time, so their
+        # overlap duration (and ratio) is 0 rather than negative.
+        overlap_ratio = max(0, min(ref_int[1], est_int[1]) - max(ref_int[0], est_int[0])) / (
             max(ref_int[1], est_int[1]) - min(ref_int[0], est_int[0])
         )
         ratios.append(overlap_ratio)
