@@ -111,6 +111,10 @@ def detection(reference_tempi, reference_weight, estimated_tempi, tol=0.08):
     if tol == 0.0:
         warnings.warn("A tolerance of 0.0 may not lead to the results you expect.")
 
+    # Prevent unsigned differences from wrapping before taking the absolute value.
+    if np.issubdtype(np.result_type(reference_tempi, estimated_tempi), np.unsignedinteger):
+        estimated_tempi = estimated_tempi.astype(float)
+
     hits = [False, False]
 
     for i, ref_t in enumerate(reference_tempi):
