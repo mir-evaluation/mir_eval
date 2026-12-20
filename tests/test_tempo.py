@@ -66,6 +66,22 @@ def test_tempo_pass():
     mir_eval.tempo.detection(good_ref, good_weight, np.array([0, 0]), good_tol)
 
 
+def test_tempo_unsigned():
+    reference = np.array([60, 120], dtype=np.uint8)
+    estimated = np.array([61, 121], dtype=np.uint8)
+
+    # Both estimates are above their references but within the default tolerance.
+    assert mir_eval.tempo.detection(reference, 0.5, estimated) == (1.0, True, True)
+
+
+def test_tempo_mixed_precision():
+    reference = np.array([99.999999, 200])
+    estimated = np.array([108, 200], dtype=np.float32)
+
+    # The first estimate is just outside the default tolerance.
+    assert mir_eval.tempo.detection(reference, 0.5, estimated) == (0.5, True, False)
+
+
 def test_tempo_zero_ref():
     # Both references cannot be zero
     with pytest.raises(ValueError):
