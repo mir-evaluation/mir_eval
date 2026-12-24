@@ -205,7 +205,12 @@ def constant_hop_timebase(hop, end_time):
     """
     # Compute new timebase.  Rounding/linspace is to avoid float problems.
     end_time = np.round(end_time, 10)
-    times = np.linspace(0, hop * int(np.floor(end_time / hop)), int(np.floor(end_time / hop)) + 1)
+    # Check the candidate endpoint at the same precision as the returned times.
+    # Flooring the quotient can lose a whole frame (e.g. 0.3 / 0.1).
+    last_step = int(np.ceil(end_time / hop))
+    if np.round(last_step * hop, 10) > end_time:
+        last_step -= 1
+    times = np.linspace(0, hop * last_step, last_step + 1)
     times = np.round(times, 10)
     return times
 

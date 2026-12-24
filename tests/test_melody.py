@@ -76,6 +76,20 @@ def test_constant_hop_timebase():
     assert np.allclose(res_times, expected_times)
 
 
+@pytest.mark.parametrize("end_time, expected_length", [(0.3, 4), (0.299999999, 3), (0.300000001, 4)])
+def test_constant_hop_endpoint(end_time, expected_length):
+    times = mir_eval.melody.constant_hop_timebase(0.1, end_time)
+    np.testing.assert_array_equal(times, np.array([0, 0.1, 0.2, 0.3])[:expected_length])
+
+
+def test_evaluate_includes_final_hop():
+    times = np.array([0.0, 0.1, 0.2, 0.3])
+    reference = np.array([440.0, 440.0, 440.0, 440.0])
+    estimate = np.array([440.0, 440.0, 440.0, 880.0])
+    scores = mir_eval.melody.evaluate(times, reference, times, estimate, hop=0.1)
+    assert scores["Overall Accuracy"] == 0.75
+
+
 def test_resample_melody_series():
     # Check for a small example including a zero transition
     times = np.arange(4) / 35.0
