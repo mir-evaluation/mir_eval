@@ -71,6 +71,38 @@ These scripts are are available here:
 https://github.com/craffel/mir_evaluators
 
 
+Evaluating a collection of tracks
+---------------------------------
+
+To compare beat tracking results across tracks, evaluate each track separately
+and collect the scores in a table. This example uses synthetic beat times in
+seconds and requires ``pandas``, which you can install separately.
+
+.. code-block:: python
+
+   import mir_eval
+   import numpy as np
+   import pandas as pd
+
+   beats = np.arange(5.0, 35.0, 0.5)
+   tracks = [
+       ("track_1", beats, beats),
+       ("track_2", beats, beats[::2]),  # The tracker missed every other beat.
+   ]
+   results = pd.DataFrame(
+       {"track_id": track_id, **mir_eval.beat.evaluate(reference, estimate)}
+       for track_id, reference, estimate in tracks
+   ).set_index("track_id")
+
+   print(results["F-measure"])
+   print(results["F-measure"].mean())
+
+Each row holds the scores for one track. The mean gives each track equal
+weight, regardless of its duration. For your own collection, replace
+``tracks`` with an iterable of track IDs and paired reference and estimated
+beat arrays, as loaded by :func:`mir_eval.io.load_events`.
+
+
 API Reference
 =============
 
