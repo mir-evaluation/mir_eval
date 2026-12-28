@@ -5,6 +5,7 @@
 from . import alignment
 from . import beat
 from . import chord
+from . import cover
 from . import io
 from . import onset
 from . import segment

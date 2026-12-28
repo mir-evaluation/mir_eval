@@ -10,6 +10,7 @@ Below is the reference documentation for all **mir_eval** submodules:
    alignment
    beat
    chord
+   cover
    melody
    multipitch
    onset
