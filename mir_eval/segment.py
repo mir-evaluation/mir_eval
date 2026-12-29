@@ -73,6 +73,7 @@ References
 """
 
 import warnings
+from collections import Counter
 
 import numpy as np
 import scipy.stats
@@ -302,6 +303,17 @@ def deviation(reference_intervals, estimated_intervals, trim=False):
     return reference_to_estimated, estimated_to_reference
 
 
+def _pair_counts(y_ref, y_est):
+    """Count unordered frame pairs sharing a reference, estimate, or both labels."""
+
+    def count_pairs(labels):
+        # Each group of n frames contributes n choose 2 off-diagonal pairs.
+        # Retain NumPy division semantics for metrics with no positive pairs.
+        return np.float64(sum(n * (n - 1) // 2 for n in Counter(labels).values()))
+
+    return count_pairs(y_ref), count_pairs(y_est), count_pairs(zip(y_ref, y_est, strict=True))
+
+
 def pairwise(
     reference_intervals,
     reference_labels,
@@ -379,19 +391,7 @@ def pairwise(
 
     y_est = util.index_labels(y_est)[0]
 
-    # Build the reference label agreement matrix
-    agree_ref = np.equal.outer(y_ref, y_ref)
-    # Count the unique pairs
-    n_agree_ref = (agree_ref.sum() - len(y_ref)) / 2.0
-
-    # Repeat for estimate
-    agree_est = np.equal.outer(y_est, y_est)
-    n_agree_est = (agree_est.sum() - len(y_est)) / 2.0
-
-    # Find where they agree
-    matches = np.logical_and(agree_ref, agree_est)
-    n_matches = (matches.sum() - len(y_ref)) / 2.0
-
+    n_agree_ref, n_agree_est, n_matches = _pair_counts(y_ref, y_est)
     precision = n_matches / n_agree_est
     recall = n_matches / n_agree_ref
     f_measure = util.f_measure(precision, recall, beta=beta)
@@ -471,25 +471,11 @@ def rand_index(
 
     y_est = util.index_labels(y_est)[0]
 
-    # Build the reference label agreement matrix
-    agree_ref = np.equal.outer(y_ref, y_ref)
-
-    # Repeat for estimate
-    agree_est = np.equal.outer(y_est, y_est)
-
-    # Find where they agree
-    matches_pos = np.logical_and(agree_ref, agree_est)
-
-    # Find where they disagree
-    matches_neg = np.logical_and(~agree_ref, ~agree_est)
-
-    n_pairs = len(y_ref) * (len(y_ref) - 1) / 2.0
-
-    n_matches_pos = (matches_pos.sum() - len(y_ref)) / 2.0
-    n_matches_neg = matches_neg.sum() / 2.0
-    rand = (n_matches_pos + n_matches_neg) / n_pairs
-
-    return rand
+    n_agree_ref, n_agree_est, n_matches = _pair_counts(y_ref, y_est)
+    n_pairs = len(y_ref) * (len(y_ref) - 1) // 2
+    # Complement of the union of reference and estimate co-clustered pairs.
+    n_matches_neg = n_pairs - n_agree_ref - n_agree_est + n_matches
+    return (n_matches + n_matches_neg) / n_pairs
 
 
 def _contingency_matrix(reference_indices, estimated_indices):

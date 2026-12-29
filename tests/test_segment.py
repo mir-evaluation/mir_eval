@@ -204,3 +204,14 @@ def test_segment_functions_permuted(segment_data):
     assert scores.keys() == expected_scores.keys()
     for metric in scores:
         assert np.allclose(scores[metric], expected_scores[metric], atol=A_TOL)
+
+
+def test_pair_agreement_counts_repeated_labels():
+    # Both partitions have four positive pairs. Pairs (0, 1) and (2, 3)
+    # are positive in both, and four of the ten pairs are negative in both.
+    intervals = np.array([[i, i + 1] for i in range(5)], dtype=float)
+    args = (intervals, list("aabba"), intervals, list("xxyyy"))
+
+    result = mir_eval.segment.pairwise(*args, frame_size=1.0)
+    np.testing.assert_allclose(result, [0.5, 0.5, 0.5])
+    assert mir_eval.segment.rand_index(*args, frame_size=1.0) == pytest.approx(0.6)
