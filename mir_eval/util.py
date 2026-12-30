@@ -315,8 +315,9 @@ def adjust_intervals(
         raise ValueError("Supplied intervals are empty, can't append new intervals")
 
     if t_min is not None:
-        # Find the intervals that end at or after t_min
-        first_idx = np.argwhere(intervals[:, 1] >= t_min)
+        # Find the intervals that end after t_min.
+        # One that ends exactly at t_min would be clipped to zero length.
+        first_idx = np.argwhere(intervals[:, 1] > t_min)
 
         if len(first_idx) > 0:
             # If we have events below t_min, crop them out
@@ -334,12 +335,12 @@ def adjust_intervals(
                 labels.insert(0, start_label)
 
     if t_max is not None:
-        # Find the intervals that begin after t_max
-        last_idx = np.argwhere(intervals[:, 0] > t_max)
+        # Find the intervals that begin at or after t_max.
+        # One that begins exactly at t_max would be clipped to zero length.
+        last_idx = np.argwhere(intervals[:, 0] >= t_max)
 
         if len(last_idx) > 0:
-            # We have boundaries above t_max.
-            # Trim to only boundaries <= t_max
+            # Trim to only the intervals that begin before t_max
             if labels is not None:
                 labels = labels[: last_idx[0, 0]]
             # Clip to the range (-inf, t_max)

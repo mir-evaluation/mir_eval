@@ -129,6 +129,23 @@ def test_adjust_events():
     assert new_l[1:] == labels[:-1]
 
 
+def test_adjust_intervals_drops_intervals_outside_range():
+    # Intervals that only touch t_min or t_max have no length inside the range
+    intervals = np.array([[0.0, 1.0], [1.0, 2.0], [2.0, 3.0]])
+    labels = ["a", "b", "c"]
+    new_i, new_l = mir_eval.util.adjust_intervals(intervals, labels, 1.0, 2.0)
+    assert new_i.tolist() == [[1.0, 2.0]]
+    assert new_l == ["b"]
+
+
+def test_adjust_intervals_result_can_be_evaluated():
+    # An estimate that is one segment longer than the reference is valid input
+    ref_intervals = np.array([[0.0, 1.0], [1.0, 2.0]])
+    est_intervals = np.array([[0.0, 1.0], [1.0, 2.0], [2.0, 3.0]])
+    scores = mir_eval.chord.evaluate(ref_intervals, ["C", "G"], est_intervals, ["C", "G", "A"])
+    assert scores["mirex"] == 1.0
+
+
 def test_bipartite_match():
     # This test constructs a graph as follows:
     #   v9 -- (u0)
