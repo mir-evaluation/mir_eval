@@ -152,23 +152,9 @@ def _lca(intervals_hier, frame_size):
         A sparse matrix such that ``lca_matrix[i, j]`` contains the depth
         of the deepest segment containing frames ``i`` and ``j``.
     """
-    frame_size = float(frame_size)
-
-    # Figure out how many frames we need
-
-    n_start, n_end = _hierarchy_bounds(intervals_hier)
-
-    n = int((_round(n_end, frame_size) - _round(n_start, frame_size)) / frame_size)
-
-    # Initialize the LCA matrix
-    lca_matrix = scipy.sparse.lil_matrix((n, n), dtype=np.uint8)
-
-    for level, intervals in enumerate(intervals_hier, 1):
-        for ival in (_round(np.asarray(intervals), frame_size) / frame_size).astype(int):
-            idx = slice(ival[0], ival[1])
-            lca_matrix[idx, idx] = level
-
-    return lca_matrix.tocsr()
+    # Giving every segment its own label makes the meet equal to the LCA.
+    labels = (range(len(intervals)) for intervals in intervals_hier)
+    return _meet(intervals_hier, labels, frame_size)
 
 
 def _meet(intervals_hier, labels_hier, frame_size):
@@ -204,28 +190,31 @@ def _meet(intervals_hier, labels_hier, frame_size):
 
     n = int((_round(n_end, frame_size) - _round(n_start, frame_size)) / frame_size)
 
-    # Initialize the meet matrix
-    meet_matrix = scipy.sparse.lil_matrix((n, n), dtype=np.uint8)
+    frames = np.arange(n)
+    meet_matrix = scipy.sparse.csr_matrix((n, n), dtype=np.uint8)
 
     for level, (intervals, labels) in enumerate(zip(intervals_hier, labels_hier), 1):
-        # Encode the labels at this level
-        lab_enc = util.index_labels(labels)[0]
+        lab_enc, unique_labels = util.index_labels(labels)
+        int_frames = (_round(np.asarray(intervals), frame_size) / frame_size).astype(int)
 
-        # Find unique agreements
-        int_agree = np.triu(np.equal.outer(lab_enc, lab_enc))
+        # Map frames to labels, including every label in overlapping segments.
+        spans = [frames[start:end] for start, end in int_frames]
+        if not spans:
+            continue
+        rows = np.concatenate(spans)
+        cols = np.repeat(lab_enc, [len(span) for span in spans])
+        membership = scipy.sparse.csr_matrix(
+            (np.ones(len(rows), dtype=bool), (rows, cols)),
+            shape=(n, len(unique_labels)),
+        )
 
-        # Map intervals to frame indices
-        int_frames = (_round(intervals, frame_size) / frame_size).astype(int)
+        # The boolean product records whether frames share *any* label, so
+        # multiple matches contribute the same depth as a single match.
+        agree = membership @ membership.T
+        meet_matrix = meet_matrix.maximum(agree * np.uint8(level))
 
-        # For each intervals i, j where labels agree, update the meet matrix
-        for seg_i, seg_j in zip(*np.where(int_agree)):
-            idx_i = slice(*list(int_frames[seg_i]))
-            idx_j = slice(*list(int_frames[seg_j]))
-            meet_matrix[idx_i, idx_j] = level
-            if seg_i != seg_j:
-                meet_matrix[idx_j, idx_i] = level
-
-    return scipy.sparse.csr_matrix(meet_matrix)
+    meet_matrix.sort_indices()
+    return meet_matrix
 
 
 def _gauc(ref_lca, est_lca, transitive, window):

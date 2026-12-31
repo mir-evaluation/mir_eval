@@ -276,6 +276,34 @@ def test_meet():
     assert np.all(meet == meet_truth)
 
 
+def test_meet_overlapping_and_repeated_labels():
+    # Frame 1 belongs to both A and B. Frame 2 is in B alone, and frame 3
+    # matches the first segment only by label. The short interval vanishes.
+    intervals = [np.array([[0, 2], [1, 3], [3, 4], [4, 4.5], [5, 6]])]
+    labels = [["A", "B", "a", "A", "C"]]
+    expected = np.array(
+        [
+            [1, 1, 0, 1, 0, 0],
+            [1, 1, 1, 1, 0, 0],
+            [0, 1, 1, 0, 0, 0],
+            [1, 1, 0, 1, 0, 0],
+            [0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 1],
+        ]
+    )
+
+    meet = mir_eval.hierarchy._meet(intervals, labels, frame_size=1)
+    assert meet.dtype == np.uint8
+    np.testing.assert_array_equal(meet.toarray(), expected)
+
+    # An LCA counts shared segments, so the repeated A is distinct.
+    expected[:2, 3] = 0
+    expected[3, :2] = 0
+    lca = mir_eval.hierarchy._lca(intervals, frame_size=1)
+    assert isinstance(lca, scipy.sparse.csr_matrix)
+    np.testing.assert_array_equal(lca.toarray(), expected)
+
+
 def test_compare_frame_rankings():
     # number of pairs (i, j)
     # where ref[i] < ref[j] and est[i] >= est[j]
